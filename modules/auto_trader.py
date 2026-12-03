@@ -23,6 +23,9 @@ Two parts:
      - an unfilled order expires at 12:59 PM ET on its own (OANDA GTD)
      - open trades are left to hit stop or target
 
+  Every order update is posted as a reply under the trade's own Telegram post
+  (Dec 2: Telegram + the Google sheet are the team's record, not OANDA's screen).
+
   .env:
     AUTO_TRADE=off            # on = place orders (practice account only)
     AUTO_TRADE_UNITS=10000    # same fixed size every trade
@@ -188,12 +191,45 @@ def record(pair: str, result: dict, sid: str, kind: str):
 # ------------------------------------------------------------------ orders
 
 def _notify(text: str):
+    """Fallback: OPT CHAD, quietly (used only when the trade's post can't be found)."""
     try:
         from modules import notifier
         if notifier.chad_chat_configured():
             notifier.send_message(text, chat="chad", silent=True)
     except Exception:
         pass
+
+
+def _post_for(sid: str):
+    """(chat_id, message_id) of the trade's own Telegram post: the ACTIVE post
+    in the trades chat if it exists yet, else the PENDING post in the setups chat."""
+    from modules import notifier
+    k = _key(sid)
+    for tok in (notifier.short_token(k), notifier.short_token("PENDING|" + k)):
+        sig = notifier.lookup_signal(tok)
+        if sig.get("alert_chat_id") and sig.get("alert_message_id"):
+            return sig["alert_chat_id"], sig["alert_message_id"]
+    return None, None
+
+
+def _reply(sid: str, text: str, loud: bool = False):
+    """Dec 2 (Devin): Telegram is the team's record. Each order update is a
+    reply under that trade's post, so the whole story sits in one thread."""
+    try:
+        from modules import notifier
+        chat_id, msg_id = _post_for(sid)
+        if not chat_id:
+            _notify(text)
+            return
+        import html
+        payload = {"chat_id": chat_id, "text": html.escape(text, quote=False), "parse_mode": "HTML",
+                   "reply_to_message_id": msg_id, "allow_sending_without_reply": True}
+        if not loud:
+            payload["disable_notification"] = True
+        if notifier._call("sendMessage", payload) is None:
+            _notify(text)
+    except Exception:
+        _notify(text)
 
 
 def _session_end_utc() -> datetime:
@@ -267,6 +303,8 @@ def place(pair: str, result: dict, sid: str, late: bool = False):
             if why not in ("AUTO_TRADE is off", "already have an order for this zone today"):
                 _set(sid, order_status="blocked", order_note=why)
                 print(f"  {pair}: auto-trade -- no order ({why})")
+                if why.startswith("cap reached"):
+                    _reply(sid, f"🤖 No practice order: {why}")
             return
         e = result["entry"]
         n = units()
@@ -278,7 +316,7 @@ def place(pair: str, result: dict, sid: str, late: bool = False):
             bad = resp.get("orderRejectTransaction") or resp.get("orderCancelTransaction")
             reason = bad.get("rejectReason") or bad.get("reason") or "rejected"
             _set(sid, order_status="rejected", order_note=reason, units=n)
-            _notify(f"AUTO-TRADE {pair.replace('_', '/')} {e['direction']}: OANDA rejected the order ({reason})")
+            _reply(sid, f"🤖 Practice order NOT placed: OANDA rejected it ({reason})")
             print(f"  {pair}: auto-trade -- order REJECTED ({reason})")
             return
         oid = resp["orderCreateTransaction"]["id"]
@@ -291,13 +329,14 @@ def place(pair: str, result: dict, sid: str, late: bool = False):
                           trade_id=(fill.get("tradeOpened") or {}).get("tradeID", ""))
         _set(sid, **fields)
         word = "FILLED at " + str(fill.get("price")) if fill else f"waiting at {_price(pair, e['entry_price'])}"
-        _notify(f"AUTO-TRADE {pair.replace('_', '/')} {e['direction']} {n} units: order placed, {word} "
-                f"(stop {_price(pair, e['stop_loss'])}, target {_price(pair, e['take_profit'])}, practice account)")
+        _reply(sid, f"🤖 Practice order placed: {'BUY' if e['direction'] == 'LONG' else 'SELL'} {n:,} units, {word}\n"
+                    f"Stop {_price(pair, e['stop_loss'])} | Target {_price(pair, e['take_profit'])}"
+                    + ("" if fill else " | cancels at 12:59 PM if not filled"))
         print(f"  {pair}: auto-trade -- order {oid} {word}")
     except Exception as ex:
         msg = f"{type(ex).__name__}: {str(ex)[:200]}"
         _set(sid, order_status="rejected", order_note=msg)
-        _notify(f"AUTO-TRADE {pair.replace('_', '/')}: could not place the order ({msg})")
+        _reply(sid, f"🤖 Practice order NOT placed: {msg[:150]}")
         print(f"  {pair}: auto-trade -- order failed ({msg})")
 
 
@@ -331,6 +370,7 @@ def _sync_oanda(r):
         if o["state"] == "CANCELLED":
             r.update(order_status="expired", order_note="not filled by 12:59 PM ET (or cancelled)",
                      result="no fill")
+            _reply(r["sid"], "🤖 Practice order expired: price never reached the entry")
             return
         if o["state"] == "FILLED":
             r["trade_id"] = o.get("tradeOpenedID", "")
@@ -339,6 +379,7 @@ def _sync_oanda(r):
             api.request(tx)
             f = tx.response["transaction"]
             r["fill_price"], r["fill_time_et"] = f.get("price", ""), _et(f.get("time"))
+            _reply(r["sid"], f"🤖 Practice order FILLED at {f.get('price', '')} ({_et(f.get('time'))[11:]} ET)")
     if r["order_status"] == "open" and r["trade_id"]:
         req = trades.TradeDetails(acct, r["trade_id"])
         api.request(req)
@@ -358,8 +399,9 @@ def _sync_oanda(r):
         r["exit_reason"] = reason
         r["order_status"] = "closed"
         r["result_pips"], r["result"] = _result(r["pair"], r["direction"], r["fill_price"], r["exit_price"])
-        _notify(f"AUTO-TRADE {r['pair'].replace('_', '/')} {r['direction']} closed at {reason}: "
-                f"{r['result_pips']:+} pips ({r['result']})")
+        icon = {"win": "✅", "loss": "❌"}.get(r["result"], "➖")
+        _reply(r["sid"], f"{icon} Practice trade closed at {reason.upper()}: {r['exit_price']} "
+                         f"({r['exit_time_et'][11:]} ET), {r['result_pips']:+} pips, {r['result'].upper()}", loud=True)
 
 
 def _sync_estimate(r):

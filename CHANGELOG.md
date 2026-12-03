@@ -59,6 +59,23 @@ REVERT:   exact command
 
 ---
 
+## 2026-12-02  Order updates as replies under the trade's Telegram post
+TAG:      order-replies-2026-12-02   (previous: chart-tf-2026-11-23)
+WHAT:     Practice-order updates now reply under the trade's own post
+          instead of a quiet note in OPT CHAD: "order placed" (under the
+          PENDING post), "FILLED at ..." and "closed at TARGET/STOP, +16 pips,
+          WIN" (under the ACTIVE post once it exists), plus expired / not
+          placed / cap reached. Only the close buzzes phones. OPT CHAD is the
+          fallback if the post can't be found.
+WHY:      Devin, Dec 2: Telegram and the Google sheet are the team's record,
+          not the OANDA screen.
+AFFECTS:  Trade decisions: no. Only posts while AUTO_TRADE=on.
+PROOF:    Mocked test: placed -> reply to setups post; filled and closed ->
+          replies to the trades post; close sent with notification.
+REVERT:   git revert <this commit>
+
+---
+
 ## 2026-11-23  Trade chart uses the zone's own timeframe
 TAG:      chart-tf-2026-11-23   (previous: auto-trade-2026-11-30; never installed on Nov 23, re-sent Dec 2)
 WHAT:     The chart attached to setups/trades was hard-coded to 1H candles
