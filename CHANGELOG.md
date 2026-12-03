@@ -59,6 +59,34 @@ REVERT:   exact command
 
 ---
 
+## 2026-11-30  Auto-trading on the practice account (built, OFF) + trade log
+TAG:      auto-trade-2026-11-30   (previous: before-2026-11-30)
+WHAT:     1) Trade log: every PENDING/ACTIVE trade the bot posts gets a row in
+             trade_log.csv (trends, zone, type, entry/stop/target, fill,
+             exit, result). Always on. Without an order the result is
+             estimated from 1m candles, like Chad's updates.
+          2) Orders: with AUTO_TRADE=on the bot sends a LIMIT order to the
+             OANDA PRACTICE account when it posts PENDING (or ACTIVE, if it
+             never posted PENDING), stop and target attached, expiring
+             12:59 PM ET if not filled. Open trades run to stop or target.
+             Rails: practice only (no live switch exists), AUTO_TRADE off
+             switch re-read every time (no restart), 9:00-12:59 ET, no
+             Fridays/holidays, one order per zone per day, max open
+             (AUTO_TRADE_MAX_OPEN, default 3). Order, fill and close notes
+             go to OPT CHAD quietly.
+          3) py auto_trade.py status | test EUR_USD | cancel-test | sync | log
+WHY:      Nov 23 + Nov 30 calls; "OPT Bot: Auto-Trading Build Proposal".
+AFFECTS:  Trade decisions: no -- which trades post is unchanged; orders only
+          copy what posts. Default OFF. New file trade_log.csv (gitignored).
+          Not yet: daily Google sheet, 1H/4H overlap rule, pending-order swap.
+PROOF:    Mocked-account test: order body (limit, GTD 12:59 ET, SL/TP),
+          dedupe, cap at 3, fill -> stop -> -8.0 pips loss in the log.
+          On the desktop: py auto_trade.py status, then test / cancel-test.
+REVERT:   set AUTO_TRADE=off (orders stop at once); full revert:
+          git revert <this commit>
+
+---
+
 ## 2026-11-11  Trend board layout + escaped-text fix
 TAG:      trend-board-v2-2026-11-11   (previous: trend-board-2026-11-11)
 WHAT:     Board is a fixed-width table (▲/▼ per timeframe, 🟢 LONG / 🔴 SHORT),

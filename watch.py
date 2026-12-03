@@ -46,6 +46,7 @@ from modules import notifier
 from modules import heartbeat
 from modules import agent_reviewer
 from modules import status
+from modules import auto_trader
 
 NY_TZ = pytz.timezone("America/New_York")
 STATE_FILE = Path("alert_state.json")
@@ -176,6 +177,8 @@ def post_pending(pair, result, state, dry_run, send_setups):
         agent_reviewer.review_async(ok, text, chart, "pending", "setups", pair, sid, facts=agent_reviewer.facts_from(result))
         status.record_trade(sid, pair, e, "pending")
         print("  pending posted" + (" with chart" if chart else " (text only)"))
+        auto_trader.record(pair, result, sid, "pending")
+        auto_trader.place(pair, result, sid)          # practice order, only if AUTO_TRADE=on
         return 1
     print("  pending FAILED to send -- will retry next pass")
     status.error("watch", f"{pair} pending post failed to send")
@@ -305,6 +308,10 @@ def post_trade(pair, result, state, dry_run):
         agent_reviewer.review_async(ok, text, chart, "active", "trades", pair, sid, facts=facts, pre_text=pre_text)
         status.record_trade(sid, pair, e, "active")
         print("  trade alert sent" + (" with chart" if chart else " (text only)"))
+        first_seen = pending_id(pair, result) not in state["setups_sent"]
+        auto_trader.record(pair, result, sid, "active")
+        if first_seen:                                # no PENDING post earlier -> no order yet
+            auto_trader.place(pair, result, sid, late=True)
         return 1
     print("  trade alert FAILED to send -- will retry next pass")
     status.error("watch", f"{pair} trade post failed to send")
@@ -410,6 +417,8 @@ def main():
                 status.error("watch", f"scan pass crashed: {e}")
         else:
             print(f"[{win['label']}] outside 9am-1pm ET -- idle")
+        if not args.dry_run:
+            auto_trader.sync()                        # fills, exits, results in trade_log.csv
         status.beat("watch", label=win["label"], scanning=bool(win["setups"] or win["trades"]))
 
         heartbeat.ping("HEALTHCHECK_WATCH_URL", min_interval=0)
