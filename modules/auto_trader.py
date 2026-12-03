@@ -447,6 +447,11 @@ def sync(day: str = None) -> int:
             for r in todo:
                 fresh[(r["day"], r["sid"])] = r
             _write(list(fresh.values()))
+        from modules import sheet_sync
+        if sheet_sync.configured():
+            msg = sheet_sync.push(day)
+            if "failed" in msg:
+                print(f"  {msg}")
         return sum(1 for r in todo if not r["result"])
     except Exception as ex:
         print(f"  trade log: sync failed ({type(ex).__name__}: {ex})")

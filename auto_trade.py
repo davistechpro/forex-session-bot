@@ -6,6 +6,7 @@ Auto-trade tool (practice account). See modules/auto_trader.py.
   py auto_trade.py cancel-test       cancel any test orders still waiting
   py auto_trade.py sync              update today's trade log from OANDA / candles
   py auto_trade.py log [DATE]        print the trade log for a day + win rate
+  py auto_trade.py sheet [all]       send today's trades (or every trade) to the Google sheet
 """
 import sys
 from datetime import datetime, timedelta
@@ -121,5 +122,8 @@ if __name__ == "__main__":
         log(arg)
     elif cmd == "log":
         log(arg)
+    elif cmd == "sheet":
+        from modules import sheet_sync
+        print(sheet_sync.push(everything=(arg == "all"), force=True))
     else:
         print(__doc__)

@@ -59,6 +59,29 @@ REVERT:   exact command
 
 ---
 
+## 2026-12-02  Google sheet: shared trade record + weekly win rate
+TAG:      sheet-2026-12-02   (previous: order-replies-2026-12-02)
+WHAT:     The bot sends trade_log.csv rows to a Google sheet the team shares:
+          Trades tab (one row per trade: pair, direction, trends, zone, type,
+          entry/stop/target, order, fill, exit, pips, result, OANDA or
+          estimate, team votes + Chad) and Weekly tab (trades, wins, losses,
+          win rate, pips, real orders, no-fills per week). Rows match on Key,
+          so re-sends update in place. Sent automatically whenever today's
+          rows change (every watcher pass), or by hand:
+          py auto_trade.py sheet  /  py auto_trade.py sheet all
+          Setup: sheets/apps_script.gs (paste into the sheet, deploy as web
+          app) + SHEET_WEBHOOK_URL and SHEET_SECRET in .env.
+WHY:      Gage, Nov 23 (log it to Google every day); Devin, Dec 2 (Telegram +
+          the sheet are the source of truth).
+AFFECTS:  Trade decisions: no. Does nothing until the two .env lines are set.
+PROOF:    Mocked test: one row sent, second send skipped (no change); sheet
+          script run against a mock: header + row, re-send updated the same
+          row (no duplicate), Weekly 1 trade / 1 win / 100%, wrong secret
+          refused.
+REVERT:   git revert <this commit>  (or blank SHEET_WEBHOOK_URL in .env)
+
+---
+
 ## 2026-12-02  Order updates as replies under the trade's Telegram post
 TAG:      order-replies-2026-12-02   (previous: chart-tf-2026-11-23)
 WHAT:     Practice-order updates now reply under the trade's own post
