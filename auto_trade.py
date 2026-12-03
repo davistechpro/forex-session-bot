@@ -7,6 +7,8 @@ Auto-trade tool (practice account). See modules/auto_trader.py.
   py auto_trade.py sync              update today's trade log from OANDA / candles
   py auto_trade.py log [DATE]        print the trade log for a day + win rate
   py auto_trade.py sheet [all]       send today's trades (or every trade) to the Google sheet
+  py auto_trade.py fulltest EUR_USD  one tiny REAL practice trade end to end: order -> fill ->
+                                     close, Telegram replies (OPT CHAD) and the Google sheet row
 """
 import sys
 from datetime import datetime, timedelta
@@ -107,6 +109,83 @@ def log(day=None):
         print(f"Win rate {day}: {wins}/{len(done)} = {100 * wins / len(done):.0f}%")
 
 
+def fulltest(pair):
+    """End-to-end check, any time of day: a 1,000-unit practice trade that fills
+    at once (limit just past the price) with a 5-pip stop and target, so it
+    closes within minutes. Posts in OPT CHAD (not the team chats), replies
+    under that post like a real trade, and writes a TEST row to the sheet."""
+    import time
+    from modules import notifier, sheet_sync
+    if at.environment() != "practice":
+        raise SystemExit("OANDA_ENVIRONMENT is not practice -- refusing.")
+    if not notifier.chad_chat_configured():
+        raise SystemExit("TELEGRAM_CHAD_CHAT_ID missing in .env -- the test posts there.")
+    from modules.data_feed import get_candles
+    pair = pair.upper()
+    pip = at._pip(pair)
+    last = float(get_candles(pair, "M1", count=5)["close"].iloc[-1])
+    entry = last + 3 * pip                       # buy limit above price -> fills now
+    stop, target = last - 5 * pip, last + 5 * pip   # 5 pips either side of the price now
+    now = datetime.now(NY)
+    sid = f"TEST|{pair}|{now:%H%M%S}"
+    tok = notifier.short_token(sid)
+
+    print("1/4 Telegram: posting the test trade in OPT CHAD ...")
+    msg = notifier.send_message(
+        f"🧪 TEST TRADE (practice account, not a signal)\n{pair.replace('_', '/')} LONG "
+        f"entry {at._price(pair, entry)} | stop {at._price(pair, stop)} | target {at._price(pair, target)}\n"
+        f"Order updates should appear as replies to this message.", chat="chad")
+    if not msg:
+        raise SystemExit("   Telegram post failed -- check the bot token / OPT CHAD chat id.")
+    notifier.update_signal(tok, alert_chat_id=notifier._chat_id("chad"), alert_message_id=msg["message_id"])
+    print("    ok")
+
+    rows = at._read()
+    r = {f: "" for f in at.FIELDS}
+    r.update(day=now.strftime("%Y-%m-%d"), posted_et=now.strftime("%Y-%m-%d %H:%M"), sid=sid, token=tok,
+             pair=pair, direction="LONG", zone="TEST", zone_tf="-", trade_type="TEST",
+             entry=at._price(pair, entry), stop=at._price(pair, stop), target=at._price(pair, target),
+             sl_pips=5, tp_pips=5, posted_as="test", order_status="none", source="estimate",
+             order_note="TEST trade -- not a signal, safe to delete")
+    rows.append(r)
+    at._write(rows)
+
+    print("2/4 OANDA: placing the practice order ...")
+    resp = at._send_limit(pair, "LONG", entry, stop, target, 1000, f"opt-test-{now:%Y%m%d%H%M%S}",
+                          "OPT bot FULL TEST", datetime.now(pytz.UTC) + timedelta(hours=1))
+    if "orderRejectTransaction" in resp or "orderCreateTransaction" not in resp:
+        why = (resp.get("orderRejectTransaction") or {}).get("rejectReason", "unknown")
+        at._set(sid, order_status="rejected", order_note=f"TEST -- {why}", result="test failed")
+        at._reply(sid, f"🤖 TEST order NOT placed: {why}")
+        raise SystemExit(f"   OANDA rejected the order: {why}")
+    fill = resp.get("orderFillTransaction") or {}
+    at._set(sid, order_status="open" if fill else "pending", source="oanda", units=1000,
+            order_id=resp["orderCreateTransaction"]["id"],
+            trade_id=(fill.get("tradeOpened") or {}).get("tradeID", ""),
+            fill_price=fill.get("price", ""), fill_time_et=at._et(fill.get("time")) if fill else "")
+    at._reply(sid, f"🤖 Practice order placed: BUY 1,000 units, "
+                   + (f"FILLED at {fill.get('price')}" if fill else f"waiting at {at._price(pair, entry)}")
+                   + f"\nStop {at._price(pair, stop)} | Target {at._price(pair, target)}")
+    print("    ok -- " + (f"filled at {fill.get('price')}" if fill else "waiting to fill"))
+
+    print("3/4 Waiting for the stop or target (checks every 30s, up to 30 min; Ctrl+C to stop) ...")
+    for i in range(60):
+        at.sync()
+        row = at._find(at._read(), sid) or {}
+        if row.get("result"):
+            print(f"    closed: {row['exit_reason']} at {row['exit_price']}, {row['result_pips']} pips ({row['result']})")
+            break
+        if i % 4 == 0:
+            print(f"    still open ({row.get('order_status', '?')}) ...")
+        time.sleep(30)
+    else:
+        print("    not closed after 30 min -- run 'py auto_trade.py sync' later, or close it on OANDA")
+
+    print("4/4 Google sheet ...")
+    print("    " + (sheet_sync.push(force=True) if sheet_sync.configured() else "not set up"))
+    print("Done. Check OPT CHAD for the replies and the sheet for a TEST row (delete it when done).")
+
+
 if __name__ == "__main__":
     cmd = sys.argv[1] if len(sys.argv) > 1 else "status"
     arg = sys.argv[2] if len(sys.argv) > 2 else None
@@ -122,6 +201,8 @@ if __name__ == "__main__":
         log(arg)
     elif cmd == "log":
         log(arg)
+    elif cmd == "fulltest":
+        fulltest(arg or "EUR_USD")
     elif cmd == "sheet":
         from modules import sheet_sync
         print(sheet_sync.push(everything=(arg == "all"), force=True))

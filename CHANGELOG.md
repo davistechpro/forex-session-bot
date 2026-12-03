@@ -59,6 +59,21 @@ REVERT:   exact command
 
 ---
 
+## 2026-12-02  Full end-to-end test command
+TAG:      fulltest-2026-12-02   (previous: sheet-2026-12-02)
+WHAT:     py auto_trade.py fulltest EUR_USD -- any time of day, one 1,000-unit
+          practice trade that fills at once with a 5-pip stop and target:
+          test post in OPT CHAD, "placed/filled" and "closed" replies under
+          it, OANDA result in the trade log, TEST row in the Google sheet.
+          TEST rows never count in the Weekly win rate.
+WHY:      Devin, Dec 2: "we need to test" before turning orders on.
+AFFECTS:  Trade decisions: no. Runs only when typed.
+PROOF:    Mocked run: post -> order (fills) -> close at target -> two
+          replies under the post -> sheet row; Weekly stays empty.
+REVERT:   git revert <this commit>
+
+---
+
 ## 2026-12-02  Google sheet: shared trade record + weekly win rate
 TAG:      sheet-2026-12-02   (previous: order-replies-2026-12-02)
 WHAT:     The bot sends trade_log.csv rows to a Google sheet the team shares:

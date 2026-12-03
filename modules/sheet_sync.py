@@ -71,6 +71,8 @@ def _row(r: dict, votes: dict) -> list:
 def _weekly(rows: list) -> list:
     w = defaultdict(lambda: {"n": 0, "win": 0, "loss": 0, "pips": 0.0, "real": 0, "nofill": 0})
     for r in rows:
+        if r["sid"].startswith("TEST|"):          # fulltest rows never count
+            continue
         d = datetime.strptime(r["day"], "%Y-%m-%d")
         k = (d - timedelta(days=d.weekday())).strftime("%Y-%m-%d")
         x = w[k]
