@@ -59,6 +59,20 @@ REVERT:   exact command
 
 ---
 
+## 2026-11-23  Trade chart uses the zone's own timeframe
+TAG:      chart-tf-2026-11-23   (previous: auto-trade-2026-11-30; never installed on Nov 23, re-sent Dec 2)
+WHAT:     The chart attached to setups/trades was hard-coded to 1H candles
+          ("{pair} 1H candles -- 4H SUPPLY setup"), so every 4H setup showed
+          1H candles. It now draws 4H candles for a 4H zone and 1H candles for
+          a 1H zone, 8 candles before the zone to 4 after the entry.
+WHY:      Nov 17 call: a USD/JPY 4H trade showed 1H candles.
+AFFECTS:  Trade decisions: no. Chart image only.
+PROOF:    Rendered EUR/USD Oct 29: 9:30 (4H supply) -> 4H candles; 10:30
+          (1H supply + short) -> 1H candles with entry/SL/TP, as before.
+REVERT:   git revert <this commit>
+
+---
+
 ## 2026-11-30  Auto-trading on the practice account (built, OFF) + trade log
 TAG:      auto-trade-2026-11-30   (previous: before-2026-11-30)
 WHAT:     1) Trade log: every PENDING/ACTIVE trade the bot posts gets a row in

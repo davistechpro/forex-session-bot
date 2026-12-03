@@ -475,13 +475,17 @@ def _render_charts(result, pair, reference_time, zone_used, zone_source_tf, zone
                 pick = _extreme_nested_zone(pool_zones, zone_used)
                 if pick:
                     zones_1h_chart.append(pick)
-            window_start = zone_used["origin_time"] - pd.Timedelta(hours=8)
-            window_end = (entry["entry_time"] if entry else reference_time) + pd.Timedelta(hours=4)
-            h1_window = h1[(h1["time"] >= window_start) & (h1["time"] <= window_end)]
-            out_path_1h = out_dir / f"{pair}_1H_{datetime.now().strftime('%Y%m%d_%H%M%S')}.png"
+            # Nov 23: draw the zone's own timeframe (a 4H setup on 4H candles).
+            # The scanner labels 4H zones "4H"; "H4" is matched too.
+            chart_tf, chart_df, tf_hours = (("4H", h4, 4) if zone_source_tf in ("4H", "H4")
+                                            else ("1H", h1, 1))
+            window_start = zone_used["origin_time"] - pd.Timedelta(hours=8 * tf_hours)
+            window_end = (entry["entry_time"] if entry else reference_time) + pd.Timedelta(hours=4 * tf_hours)
+            h1_window = chart_df[(chart_df["time"] >= window_start) & (chart_df["time"] <= window_end)]
+            out_path_1h = out_dir / f"{pair}_{chart_tf}_{datetime.now().strftime('%Y%m%d_%H%M%S')}.png"
             if len(h1_window) > 0:
                 render_chart(h1_window, zones_1h_chart, [], out_path_1h,
-                             title=f"{pair} 1H candles -- {zone_source_tf} {zone_type_needed.upper()} setup",
+                             title=f"{pair} {chart_tf} candles -- {zone_source_tf} {zone_type_needed.upper()} setup",
                              trade=result["entry"])
                 result["chart_path_1h"] = out_path_1h
     except Exception as ex:
