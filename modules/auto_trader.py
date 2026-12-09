@@ -188,6 +188,74 @@ def record(pair: str, result: dict, sid: str, kind: str):
         print(f"  trade log: could not record {pair} ({type(ex).__name__}: {ex})")
 
 
+def row(sid: str):
+    """Today's trade-log row for this zone (None if the bot never posted it)."""
+    return _find(_read(), sid)
+
+
+def order_live(sid: str) -> bool:
+    """True if a practice order for this zone was placed today (any outcome)."""
+    r = row(sid)
+    return bool(r and r["order_id"])
+
+
+# Dec 8: the ACTIVE post must show the order's own numbers, and be posted when
+# OANDA fills even if the scanner no longer returns that entry -- so the
+# PENDING post's result is kept here.
+SNAP_FILE = Path("status") / "order_results.json"
+
+
+def _slim(result: dict) -> dict:
+    keep = {k: result.get(k) for k in ("entry", "zone", "valid_direction", "deciding_tf", "zone_source_tf")}
+    for k in ("daily_trend", "h4_trend", "h1_trend"):
+        keep[k] = {"trend": (result.get(k) or {}).get("trend")}
+    return keep
+
+
+def save_result(sid: str, pair: str, result: dict):
+    import json
+    try:
+        SNAP_FILE.parent.mkdir(exist_ok=True)
+        data = json.loads(SNAP_FILE.read_text(encoding="utf-8")) if SNAP_FILE.exists() else {}
+        today = datetime.now(NY).strftime("%Y-%m-%d")
+        data = {k: v for k, v in data.items() if k.startswith(today)}
+        data[f"{today}|{_key(sid)}"] = {"pair": pair, "result": json.loads(json.dumps(_slim(result), default=str))}
+        SNAP_FILE.write_text(json.dumps(data), encoding="utf-8")
+    except Exception as ex:
+        print(f"  trade log: could not keep the posted trade ({type(ex).__name__}: {ex})")
+
+
+def saved_result(sid: str):
+    import json
+    try:
+        data = json.loads(SNAP_FILE.read_text(encoding="utf-8"))
+        return data.get(f"{datetime.now(NY):%Y-%m-%d}|{_key(sid)}")
+    except Exception:
+        return None
+
+
+def fills_to_post(sent: list) -> list:
+    """(sid, pair, result) for practice orders OANDA has filled today that have
+    no ACTIVE post yet. The result carries the ORDER's entry/stop/target and
+    the real fill time and price."""
+    out = []
+    for r in _read():
+        if r["day"] != datetime.now(NY).strftime("%Y-%m-%d") or r["source"] != "oanda":
+            continue
+        if r["order_status"] not in ("open", "closed") or r["sid"] in sent or r["sid"].startswith("TEST|"):
+            continue
+        snap = saved_result(r["sid"])
+        if not snap:
+            continue
+        res = snap["result"]
+        e = res["entry"]
+        e.update(entry_price=float(r["entry"]), stop_loss=float(r["stop"]), take_profit=float(r["target"]),
+                 filled_at=pd.Timestamp(r["fill_time_et"]).tz_localize(NY) if r["fill_time_et"] else None,
+                 fill_note=f"practice order FILLED at {r['fill_price']} --")
+        out.append((r["sid"], snap["pair"], res))
+    return out
+
+
 # ------------------------------------------------------------------ orders
 
 def _notify(text: str):

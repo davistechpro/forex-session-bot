@@ -371,6 +371,17 @@ def refresh_tally(token: str):
     remember_tally(token, tally)
 
 
+def _et_time(ts) -> str:
+    """Dec 8: posts showed '2026-12-08 16:00:00+00:00' (UTC). Show '11:00 AM ET'."""
+    try:
+        import pandas as pd
+        t = pd.Timestamp(ts)
+        t = t if t.tzinfo else t.tz_localize("UTC")
+        return t.tz_convert("America/New_York").strftime("%I:%M %p ET").lstrip("0")
+    except Exception:
+        return str(ts)
+
+
 def _fmt(pair):
     d = 3 if "JPY" in pair.upper() else 5
     return f"{{:.{d}f}}"
@@ -394,9 +405,10 @@ def format_trade_alert(pair: str, result: dict) -> str:
     if conf:
         lines.append("Confluence: " + ", ".join(LVL_NAMES.get(tf, tf) for tf in conf))
     lines.append(f"Method: {entry['method']}")
-    lines.append(f"Triggered: {entry['time']}")
+    lines.append(f"Triggered: {_et_time(entry['time'])}")
     if entry.get("filled_at") is not None:
-        lines.append(f"<b>ACTIVE</b> -- entry hit {entry['filled_at']}")
+        how = entry.get("fill_note") or "entry hit"
+        lines.append(f"<b>ACTIVE</b> -- {how} {_et_time(entry['filled_at'])}")
     lines.append("")
     lines.append("<i>Vote, then reply to the prompt with why.</i>")
     return "\n".join(lines)

@@ -38,7 +38,7 @@ os.environ.setdefault("MPLBACKEND", "Agg")   # off-screen charts; Tk crashed the
 
 import pandas as pd
 
-from modules.data_feed import get_candles
+from modules.data_feed import get_candles, get_m1_bidask
 from modules.scan_engine import run_scan, is_ny_session_now, trading_day_block_reason
 from modules import shadow
 from modules.setup_planner import build_setup
@@ -113,16 +113,18 @@ def pending_id(pair: str, result: dict) -> str:
 def entry_filled(pair: str, entry: dict):
     """
     Has price actually reached the entry since the trigger? Checks 1m
-    candles from the trigger candle onward. LONG fills when a low touches
-    the entry; SHORT when a high does. Returns the fill time or None.
+    candles from the trigger candle onward, on the price a real order fills
+    at (Dec 8): a LONG fills when the ASK low touches the entry, a SHORT when
+    the BID high does. The middle price used before could touch an entry a
+    real order never reached. Returns the fill time or None.
     """
-    m1 = get_candles(pair, "M1", count=500)
+    m1 = get_m1_bidask(pair, count=500)
     if len(m1) == 0:
         return None
     trig = pd.Timestamp(entry["time"])
     after = m1[m1["time"] >= trig]
     px = entry["entry_price"]
-    hit = after[after["low"] <= px] if entry["direction"] == "LONG" else after[after["high"] >= px]
+    hit = after[after["ask_low"] <= px] if entry["direction"] == "LONG" else after[after["bid_high"] >= px]
     return None if hit.empty else hit["time"].iloc[0]
 
 
@@ -178,6 +180,7 @@ def post_pending(pair, result, state, dry_run, send_setups):
         status.record_trade(sid, pair, e, "pending")
         print("  pending posted" + (" with chart" if chart else " (text only)"))
         auto_trader.record(pair, result, sid, "pending")
+        auto_trader.save_result(sid, pair, result)
         auto_trader.place(pair, result, sid)          # practice order, only if AUTO_TRADE=on
         return 1
     print("  pending FAILED to send -- will retry next pass")
@@ -195,9 +198,13 @@ def window_now() -> dict:
     }
 
 
-def _chart_for(pair: str):
+def _chart_for(pair: str, zone: dict = None):
     try:
         full = run_scan(pair, render_chart_image=True)
+        if zone is not None and full.get("zone") and (
+                f"{float(full['zone']['bottom']):.5f}-{float(full['zone']['top']):.5f}"
+                != f"{float(zone['bottom']):.5f}-{float(zone['top']):.5f}"):
+            return None                       # scanner moved on to another zone -- text only
         return full.get("chart_path_1h") or full.get("chart_path")
     except Exception as ex:
         print(f"  {pair}: chart render failed ({ex}) -- sending text only")
@@ -254,7 +261,7 @@ def post_setup(pair, result, state, dry_run, send_setups):
     return 0
 
 
-def post_trade(pair, result, state, dry_run):
+def post_trade(pair, result, state, dry_run, chart_zone=None):
     sid = signal_id(pair, result)
     if sid in state["sent"]:
         print(f"  {pair}: trade already alerted -- skipping")
@@ -268,7 +275,7 @@ def post_trade(pair, result, state, dry_run):
         state["sent"].append(sid)
         return 1
 
-    chart = _chart_for(pair)
+    chart = _chart_for(pair, chart_zone)
     e, z = result["entry"], result["zone"]
     notifier.remember_signal(notifier.short_token(sid), {
         "post_type": "trade",
@@ -318,6 +325,19 @@ def post_trade(pair, result, state, dry_run):
     return 0
 
 
+def post_fills(state) -> int:
+    """Dec 8: every practice order OANDA filled since the last pass gets its
+    ACTIVE post in the trade chat, with the order's entry/stop/target and the
+    real fill time -- even if the scanner has moved on from that zone."""
+    n = 0
+    for sid, pair, result in auto_trader.fills_to_post(state["sent"]):
+        print(f"  {pair}: practice order FILLED -> posting the trade")
+        n += post_trade(pair, result, state, dry_run=False, chart_zone=result.get("zone"))
+    if n:
+        save_state(state)
+    return n
+
+
 def scan_pass(pairs, state, win, dry_run=False, ignore_calendar=False, send_setups=True) -> int:
     count = 0
     print(f"\n[{win['label']}] scanning {len(pairs)} pairs "
@@ -349,6 +369,21 @@ def scan_pass(pairs, state, win, dry_run=False, ignore_calendar=False, send_setu
             if signal_id(pair, result) in state["sent"]:
                 print(f"  {pair}: trade already alerted -- skipping")
                 continue
+            if auto_trader.enabled() and not dry_run:
+                # Dec 8 (Devin): the trade chat only gets a trade once the entry
+                # is really hit. With orders on, OANDA's fill is that test: post
+                # PENDING (which places the order); the ACTIVE post follows the
+                # fill via post_fills(), with the order's own numbers.
+                sid = signal_id(pair, result)
+                if auto_trader.order_live(sid):
+                    r = auto_trader.row(sid)
+                    print(f"  {pair}: practice order {r['order_status']} -- the trade posts when OANDA fills it")
+                    continue
+                if pending_id(pair, result) not in state["setups_sent"]:
+                    count += post_pending(pair, result, state, dry_run, send_setups)
+                    continue
+                # PENDING already posted but no order went out (cap / rejected):
+                # fall through to the price check below
             try:
                 filled = entry_filled(pair, result["entry"])
             except Exception as ex:
@@ -419,6 +454,11 @@ def main():
             print(f"[{win['label']}] outside 9am-1pm ET -- idle")
         if not args.dry_run:
             auto_trader.sync()                        # fills, exits, results in trade_log.csv
+            try:
+                post_fills(load_state())              # OANDA filled a practice order -> ACTIVE post
+            except Exception as e:
+                print(f"  posting filled orders failed -- {e}")
+                status.error("watch", f"posting filled orders failed: {e}")
         status.beat("watch", label=win["label"], scanning=bool(win["setups"] or win["trades"]))
 
         heartbeat.ping("HEALTHCHECK_WATCH_URL", min_interval=0)

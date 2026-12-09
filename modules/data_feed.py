@@ -58,6 +58,21 @@ def get_candles(pair: str, timeframe: str, count: int = 200) -> pd.DataFrame:
     return df
 
 
+def get_m1_bidask(pair: str, count: int = 500) -> pd.DataFrame:
+    """Dec 8: completed 1m candles with the real BUY (ask) and SELL (bid) prices.
+    A long limit only fills when the ASK reaches the entry, a short when the BID
+    does; the middle price can touch an entry a real order never reaches
+    (GBP/CAD's 2-3 pip spread, Dec 8)."""
+    client = _get_client()
+    req = InstrumentsCandles(instrument=pair, params={"count": count, "granularity": "M1", "price": "BA"})
+    client.request(req)
+    rows = [{"time": pd.to_datetime(c["time"]),
+             "ask_low": float(c["ask"]["l"]), "ask_high": float(c["ask"]["h"]),
+             "bid_low": float(c["bid"]["l"]), "bid_high": float(c["bid"]["h"])}
+            for c in req.response["candles"] if c["complete"]]
+    return pd.DataFrame(rows)
+
+
 def get_session_high_low(pair: str, session_date: datetime = None) -> dict:
     ny_tz = pytz.timezone(settings["session"]["timezone"])
     if session_date is None:

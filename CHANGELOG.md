@@ -60,6 +60,35 @@ REVERT:   exact command
 
 ---
 
+## 2026-12-08  Trade chat only gets trades OANDA actually filled
+TAG:      fills-2026-12-08   (previous: trend-b1-2026-12-08)
+WHAT:     With AUTO_TRADE=on, OANDA's practice order decides when a trade is
+          ACTIVE: the bot posts PENDING (and places the order); the trade
+          chat post comes when OANDA fills it, with the ORDER's entry, stop
+          and target and the real fill time/price -- even if the scanner has
+          moved on from that zone. No more "placed late" orders: a trade first
+          seen already past its entry also goes PENDING + order first.
+          Without orders, the fill check now uses the real BUY price for
+          longs (ask) and SELL price for shorts (bid), not the middle price.
+          Chad's updates/recap report OANDA's result for every practice order
+          (fill, stop, target, or "NO FILL" when it expired).
+          Trade posts show times in ET ("11:00 AM ET"), not UTC.
+WHY:      Dec 8 log: GBP/CAD 9:06 counted as a +16 win in the recap but the
+          practice order never filled; GBP/CAD 11:13 posted entry 1.85305 while
+          the order sat at 1.85338; four trades went to the trade chat before
+          any order existed. Devin: "It should only post when entry is hit".
+AFFECTS:  Trade decisions: no (same trades found). WHEN a trade reaches the
+          trade chat, and the numbers on it. Chart is text-only if the scanner
+          has moved to another zone by the time the order fills.
+PROOF:    Mocked run: pass 1 PENDING + order at 1.85338; pass 2 scanner says
+          1.85305 and the price check says filled -> nothing posted (order
+          still waiting); OANDA fills -> one trade post at 1.85338, "FILLED at
+          1.85338 -- 11:22 AM ET"; next pass posts nothing. Bid/ask check: a
+          long fills on the minute the ASK reaches the entry, not the middle.
+REVERT:   git revert <this commit>  (AUTO_TRADE=off also returns to the price check)
+
+---
+
 ## 2026-12-08  TREND: the team's zone-break rule goes live
 TAG:      trend-b1-2026-12-08   (previous: admin-alerts-2026-12-08)
 WHAT:     Each timeframe's trend (Daily, 4H, 1H) now comes from the team's

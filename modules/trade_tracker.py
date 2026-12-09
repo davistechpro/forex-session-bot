@@ -93,10 +93,42 @@ def follow(t: dict) -> dict:
     return out
 
 
+def _from_oanda(key: str, t: dict):
+    """Dec 8: with a practice order, report what OANDA did, not an estimate
+    (the 1 PM recap counted GBP/CAD 9:06 as a +16 win; the order never filled)."""
+    try:
+        from modules import auto_trader
+        r = auto_trader.row(key)
+    except Exception:
+        return None
+    if not r or r["source"] != "oanda":
+        return None
+    out = {**t, "entry": float(r["entry"]), "stop": float(r["stop"]), "target": float(r["target"])}
+    st = r["order_status"]
+    if st == "pending":
+        out.update(state="waiting for fill", price="practice order waiting", away_pips="?")
+    elif st == "expired":
+        out.update(state="no fill", note="practice order expired, price never reached the entry")
+    elif st == "open":
+        out.update(state="open (practice order)", filled_at=r["fill_time_et"][11:], price=r["fill_price"])
+    elif st == "closed":
+        out.update(state="take profit hit" if r["exit_reason"] == "target" else
+                   "stop loss hit" if r["exit_reason"] == "stop" else r["exit_reason"] or "closed",
+                   closed_at=r["exit_time_et"][11:], filled_at=r["fill_time_et"][11:],
+                   pips=float(r["result_pips"] or 0))
+    else:
+        return None
+    return out
+
+
 def trades_report() -> list:
     rows = []
-    for t in status.trades_today().values():
+    for key, t in status.trades_today().items():
         try:
+            real = _from_oanda(key, t)
+            if real:
+                rows.append(real)
+                continue
             rows.append(follow(t))
         except Exception as e:
             rows.append({**t, "state": "couldn't check", "note": str(e)[:120]})
@@ -114,6 +146,10 @@ def trades_text(rows: list) -> str:
             lines.append(f"{head}: waiting for fill, price {r['price']} ({r['away_pips']} pips away)")
         elif s == "open":
             lines.append(f"{head}: OPEN since {r['filled_at']}, now {r['price']} ({r['pips']:+} pips)")
+        elif s == "open (practice order)":
+            lines.append(f"{head}: OPEN since {r['filled_at']} (practice order filled at {r['price']})")
+        elif s == "no fill":
+            lines.append(f"{head}: NO FILL ({r.get('note', '')})")
         elif s in ("stop loss hit", "take profit hit"):
             lines.append(f"{head}: {s.upper()} at {r['closed_at']} ({r['pips']:+} pips)")
         else:
