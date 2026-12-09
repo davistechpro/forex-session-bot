@@ -165,13 +165,15 @@ def replay(pair, day):
 
 
 def use_trend(mode: str):
-    """'live' = modules/trend.py, 'v2'/'A'/'B' = push fixes, 'b1'-'b4' = zone-break rule."""
-    se.determine_trend = _live_trend if mode == "live" else trend_for(mode)
+    """'current' = whatever the bot runs now (b1 since Dec 8), 'old' (or 'live') =
+    modules/trend.py (zone formed), 'v2'/'A'/'B' = push fixes, 'b1'-'b4' = zone break."""
+    if mode != "current":
+        se.determine_trend = trend_for(mode)
 
 
-MODES = ["live", "v2", "b1", "b2", "b3", "b4"]
-MODE_NAMES = {"live": "live bot (zone formed)", "v2": "push fixes A+B",
-              "b1": "break, any zone", "b2": "break, any zone + rejections",
+MODES = ["old", "v2", "b1", "b2", "b3", "b4"]
+MODE_NAMES = {"old": "old rule, zone formed (live until Dec 8)", "v2": "push fixes A+B",
+              "b1": "break, any zone (LIVE since Dec 8)", "b2": "break, any zone + rejections",
               "b3": "break, most recent zone", "b4": "break, most recent zone + rejections"}
 
 
@@ -198,7 +200,7 @@ def score_all():
         print(f"{d['pair']} {d['day']} {e['time']}   team: " +
               ", ".join(f"{tf} {v}" for tf, v in e["trends"].items()))
         for m in MODES:
-            fn = _live_trend if m == "live" else trend_for(m)
+            fn = trend_for(m)
             got = _trends_at(d["pair"], d["day"], e["time"], fn)
             marks = []
             for tf, want in e["trends"].items():
@@ -253,7 +255,7 @@ def team_check(res):
 
 
 def why(pair, day, hhmm):
-    """trend_why: for one moment, what decided each timeframe, live vs fix."""
+    """trend_why: for one moment, what decided each timeframe: old rule vs each version."""
     t = NY.localize(datetime.strptime(f"{day} {hhmm}", "%Y-%m-%d %H:%M"))
     now_utc = pd.Timestamp(t).tz_convert("UTC")
     counts = {"D": 60, "H4": 120, "H1": 200}
@@ -264,11 +266,12 @@ def why(pair, day, hhmm):
         last = df["close"].iloc[-1] if len(df) else None
         live = _live_trend(df, tf)
         print(f"{label:5}  price {last}")
-        print(f"   live : {explain(live)}")
+        print(f"   old  : {explain(live)}")
         for m in ("v2", "b1", "b2", "b3", "b4"):
             v = trend_for(m)(df, tf)
-            flag = "" if v["trend"] == live["trend"] else "   <-- CHANGED"
-            print(f"   {m:4} : {explain(v)}{flag}")
+            flag = "" if v["trend"] == live["trend"] else "   <-- differs from old"
+            tag = " (LIVE)" if m == se.TREND_RULE else ""
+            print(f"   {m:4} : {explain(v)}{flag}{tag}")
         print()
 
 
@@ -280,7 +283,8 @@ def main():
     ap.add_argument("--compare", metavar="NAME")
     ap.add_argument("--add", nargs=3, metavar=("PAIR", "DAY", "WHY"))
     ap.add_argument("--list", action="store_true")
-    ap.add_argument("--trend", default="live", choices=["live", "v2", "A", "B", "b1", "b2", "b3", "b4"])
+    ap.add_argument("--trend", default="current",
+                    choices=["current", "old", "live", "v2", "A", "B", "b1", "b2", "b3", "b4"])
     ap.add_argument("--score", action="store_true", help="score every trend version against the team's calls")
     ap.add_argument("--why", nargs=3, metavar=("PAIR", "DAY", "HH:MM"))
     a = ap.parse_args()
@@ -292,7 +296,7 @@ def main():
         score_all()
         return
     use_trend(a.trend)
-    if a.trend != "live":
+    if a.trend != "current":
         print(f"(replaying with trend {a.trend})", file=sys.stderr)
 
     if a.add:

@@ -155,6 +155,9 @@ def determine_trend_breaks(candles: pd.DataFrame, timeframe_label: str = "", mod
 
 def trend_for(mode: str):
     """mode -> a determine_trend-compatible function (for replay and shadow)."""
+    if mode in ("old", "live"):            # the pre-Dec 8 rule: newest zone formed
+        from modules.trend import determine_trend
+        return determine_trend
     if mode in BREAK_MODES:
         return lambda c, tf="": determine_trend_breaks(c, tf, mode)
     fixes = "AB" if mode == "v2" else mode

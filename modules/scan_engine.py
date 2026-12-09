@@ -27,11 +27,21 @@ from datetime import datetime
 from pathlib import Path
 
 import pytz
+import os
+
 import pandas as pd
 
 from modules.data_feed import get_candles
 from modules.zone_detector import detect_zones, TF_MINUTES
-from modules.trend import determine_trend
+from modules.trend_v2 import trend_for as _trend_for
+
+# Dec 8: the trend is the team's zone-break rule -- a candle BODY closing above
+# a supply zone = bullish, below a demand zone = bearish; the latest such break
+# sets the timeframe (any zone, rejections not counted = version "b1").
+# It matched the team's graded calls 8 of 10 vs 3 of 10 for the old rule
+# ("newest zone formed", modules/trend.py). TREND_RULE=old in .env goes back.
+TREND_RULE = (os.getenv("TREND_RULE") or "b1").split("#")[0].strip() or "b1"
+determine_trend = _trend_for(TREND_RULE)
 from modules.chart_render import render_chart
 from modules.confirmation_entry import find_confirmation_entry
 

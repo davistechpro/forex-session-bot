@@ -42,7 +42,8 @@ REVERT:   exact command
 
 ## Open leads
 
-- **Trend accuracy (Gage, Nov 3: "it used to be really accurate").** The
+- **Trend accuracy (Gage, Nov 3: "it used to be really accurate").** DONE Dec 8:
+  zone-break rule (b1) is live, see entry. The
   trend lookback (Daily 60 / 4H 120 / 1H 200 candles) has NOT changed since
   Sept 9, so "we limited how far it looks back" isn't supported by the
   history. Trend = the most recent push zone on each timeframe, or a later
@@ -56,6 +57,33 @@ REVERT:   exact command
   If `--why` shows the live trend coming from a push that is many days old,
   there is a third cause: a steady trend with no pullback candle never makes
   a new push, so the trend stays on the old one. That one needs a team rule.
+
+---
+
+## 2026-12-08  TREND: the team's zone-break rule goes live
+TAG:      trend-b1-2026-12-08   (previous: admin-alerts-2026-12-08)
+WHAT:     Each timeframe's trend (Daily, 4H, 1H) now comes from the team's
+          rule: a candle BODY closing above a supply zone = bullish, below a
+          demand zone = bearish; the latest such break sets the trend (any
+          zone, rejections not counted = version "b1"). Was: the newest zone
+          that FORMED (modules/trend.py), which flipped trend when a zone
+          appeared, not when one broke. 2-of-3 is unchanged.
+          Affects the bot, Chad, the trend board AND the Streamlit app (same
+          engine). Shadow mode is off by default now (SHADOW_TREND=old turns
+          on a side-by-side with the old rule). replay_check: "old" = the old
+          rule, default = whatever is live.
+WHY:      Dec 8 USD/CAD: old rule called the Daily bearish off a supply zone
+          formed Dec 1 although price never closed below demand -> morning
+          long stopped, then a SHORT setup at 12:02; team read bullish all
+          day. Devin Nov 11: "the breaking points of a supply and demand zone
+          [identify the trend]".
+AFFECTS:  Trade decisions: YES -- trend direction on every pair, so which
+          setups/trades post. Known misses still: EUR/JPY Nov 5 and EUR/USD
+          Nov 9 Daily (both b-versions miss them) -- next to look at.
+PROOF:    py replay_check.py --score (Dec 8): old rule 3 of 10 team calls,
+          b1-b4 8 of 10. Dec 8 USD/CAD 9:30: all b-versions Daily bullish.
+          Replay: py replay_check.py --compare before-trend-b1 (paste result).
+REVERT:   TREND_RULE=old in .env + restart (instant), or git revert.
 
 ---
 

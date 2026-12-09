@@ -43,7 +43,7 @@ _last_note = {}
 def mode() -> str:
     """SHADOW_TREND in .env: off, or which trend version to shadow.
     b1-b4 = zone-break rule versions (Nov 11), v2 = push fixes. Default b1."""
-    m = os.getenv("SHADOW_TREND", "b1").strip()
+    m = os.getenv("SHADOW_TREND", "off").strip()   # Dec 8: b1 is live now; shadow off by default
     m = {"on": "b1", "1": "b1", "true": "b1", "yes": "b1"}.get(m.lower(), m)
     return m
 
