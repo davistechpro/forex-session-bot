@@ -91,7 +91,8 @@ def explain(t: dict) -> str:
     if t["signal_type"] == "break":
         z = d["zone"]
         word = "above" if z["type"] == "supply" else "below"
-        return (f"{t['trend']}: body closed {word} {z['type']} {z['bottom']}-{z['top']} "
+        was = f" (broken {z['flipped_from']}, flipped)" if z.get("flipped_from") else ""
+        return (f"{t['trend']}: body closed {word} {z['type']}{was} {z['bottom']}-{z['top']} "
                 f"at {et(d['break_time'])} (close {d['close']})")
     if t["signal_type"] == "push":
         return f"{t['trend']}: push {d['type']} {d['bottom']}-{d['top']} at {et(d['confirmed_time'])}"
@@ -117,10 +118,17 @@ def explain(t: dict) -> str:
 # "Most recent" = the newest supply (or demand) zone that had formed when the
 # break happened; an older zone broken after a newer one formed doesn't count.
 
-BREAK_MODES = {"b1": ("any", False), "b2": ("any", True), "b3": ("recent", False), "b4": ("recent", True)}
+BREAK_MODES = {"b1": ("any", False), "b2": ("any", True), "b3": ("recent", False), "b4": ("recent", True),
+               "b5": ("any", False, True)}
+# b5 (Dec 8): b1 + a broken zone FLIPS. A supply that price closed above becomes
+# demand at the same prices (a later close below its bottom = bearish), and a
+# broken demand becomes supply (a later close above its top = bullish); it keeps
+# flipping each time. Found from the two Daily misses b1 can't explain:
+# EUR/JPY Nov 5 (closed back above the demand broken Oct 21) and EUR/USD Nov 9
+# (closed back below the supply broken Oct 15).
 
 
-def _breaks(candles: pd.DataFrame, zones: list, scope: str) -> list:
+def _breaks(candles: pd.DataFrame, zones: list, scope: str, flip: bool = False) -> list:
     """One event per zone: the first candle whose body closes through it."""
     out = []
     by_type = {"supply": sorted([z for z in zones if z["type"] == "supply"], key=lambda z: z["confirmed_time"]),
@@ -136,6 +144,25 @@ def _breaks(candles: pd.DataFrame, zones: list, scope: str) -> list:
                 continue          # a newer zone of this type had formed: this one isn't the reference
             out.append({"zone": z, "direction": "bullish" if ztype == "supply" else "bearish",
                         "break_time": bt, "close": float(hit["close"].iloc[0])})
+            if flip:
+                out += _flips(candles, z, ztype, bt)
+    return out
+
+
+def _flips(candles, z, ztype, bt) -> list:
+    """After a break the zone acts as the opposite type; each body close back
+    through its far side is another break, in the other direction."""
+    out, side, t = [], ("demand" if ztype == "supply" else "supply"), bt
+    for _ in range(20):
+        after = candles[candles["time"] > t]
+        hit = after[after["close"] < z["bottom"]] if side == "demand" else after[after["close"] > z["top"]]
+        if hit.empty:
+            break
+        t = hit["time"].iloc[0]
+        out.append({"zone": {**z, "type": side, "flipped_from": ztype},
+                    "direction": "bearish" if side == "demand" else "bullish",
+                    "break_time": t, "close": float(hit["close"].iloc[0])})
+        side = "supply" if side == "demand" else "demand"
     return out
 
 
@@ -143,10 +170,10 @@ def determine_trend_breaks(candles: pd.DataFrame, timeframe_label: str = "", mod
                            dedupe: bool = True) -> dict:
     """dedupe=False: every zone counts, even one overlapping an older live zone
     of the same type (diagnostics, Dec 8; the live rule keeps dedupe=True)."""
-    scope, with_rej = BREAK_MODES[mode]
+    scope, with_rej, flip = (BREAK_MODES[mode] + (False,))[:3]
     candles = candles.reset_index(drop=True)
     zones = detect_zones(candles, timeframe_label=timeframe_label, dedupe=dedupe)
-    events = [(b["break_time"], "break", b["direction"], b) for b in _breaks(candles, zones, scope)]
+    events = [(b["break_time"], "break", b["direction"], b) for b in _breaks(candles, zones, scope, flip)]
     if with_rej:
         events += [(r["rejection_time"], "rejection", r["direction"], r)
                    for r in _rejections(candles, zones, strict_touch=True)]

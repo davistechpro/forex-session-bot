@@ -60,6 +60,24 @@ REVERT:   exact command
 
 ---
 
+## 2026-12-08  Trend version b5 (broken zones flip) -- scoring only
+TAG:      b5-test-2026-12-08   (previous: daily-diag-2026-12-08)
+WHAT:     New trend version b5 = b1 + a broken zone flips: a supply price
+          closed above becomes demand at the same prices (a later close below
+          its bottom = bearish); a broken demand becomes supply (a later close
+          above its top = bullish). Added to --score, --sweep, --why, --breaks.
+          NOT live: the bot still runs b1 (TREND_RULE in .env picks it).
+WHY:      --breaks Dec 8: EUR/JPY Nov 5 closed 177.896 back above the demand
+          177.827 top it broke Oct 21 (team: bullish); EUR/USD Nov 9 closed
+          1.11407 back below the supply 1.1172 bottom it broke Oct 15 (team:
+          bearish). No lookback or zone setting fixed either (--sweep 9/11 all).
+AFFECTS:  Trade decisions: no (scoring only).
+PROOF:    Synthetic EUR/USD pattern: b1 bullish, b5 bearish (flip break Nov 5).
+          Real check: py replay_check.py --score / --sweep (paste result).
+REVERT:   git revert <this commit>
+
+---
+
 ## 2026-12-08  Diagnostics for the two Daily misses (no trade change)
 TAG:      daily-diag-2026-12-08   (previous: fills-2026-12-08)
 WHAT:     replay_check --breaks PAIR DAY HH:MM [D|4H|1H]: every zone and every

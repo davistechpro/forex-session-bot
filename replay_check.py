@@ -174,10 +174,11 @@ def use_trend(mode: str):
         se.determine_trend = trend_for(mode)
 
 
-MODES = ["old", "v2", "b1", "b2", "b3", "b4"]
+MODES = ["old", "v2", "b1", "b2", "b3", "b4", "b5"]
 MODE_NAMES = {"old": "old rule, zone formed (live until Dec 8)", "v2": "push fixes A+B",
               "b1": "break, any zone (LIVE since Dec 8)", "b2": "break, any zone + rejections",
-              "b3": "break, most recent zone", "b4": "break, most recent zone + rejections"}
+              "b3": "break, most recent zone", "b4": "break, most recent zone + rejections",
+              "b5": "break, any zone + broken zones flip (Dec 8)"}
 
 
 def _trends_at(pair, day, hhmm, fn):
@@ -270,7 +271,7 @@ def why(pair, day, hhmm):
         live = _live_trend(df, tf)
         print(f"{label:5}  price {last}")
         print(f"   old  : {explain(live)}")
-        for m in ("v2", "b1", "b2", "b3", "b4"):
+        for m in ("v2", "b1", "b2", "b3", "b4", "b5"):
             v = trend_for(m)(df, tf)
             flag = "" if v["trend"] == live["trend"] else "   <-- differs from old"
             tag = " (LIVE)" if m == se.TREND_RULE else ""
@@ -301,24 +302,26 @@ def breaks(pair, day, hhmm, tf="D"):
     print(f"{pair} {tf} at {day} {hhmm} ET -- last {len(df)} closed candles "
           f"({d(df['time'].iloc[0])} to {d(df['time'].iloc[-1])}), last close {df['close'].iloc[-1]}\n")
     zones = detect_zones(df, timeframe_label=tf)
-    br = {id(b["zone"]): b for b in _breaks(df, zones, "any")}
+    allb = _breaks(df, zones, "any", flip=True)
+    br = {id(b["zone"]): b for b in allb if not b["zone"].get("flipped_from")}
     print("ZONES (formed date, type, range -> broken?)")
     for z in sorted(zones, key=lambda z: z["confirmed_time"]):
         b = br.get(id(z))
         print(f"   {d(z['confirmed_time'])}  {z['type']:6} {z['bottom']}-{z['top']}  -> "
               + (f"BROKEN {d(b['break_time'])} close {b['close']} = {b['direction']}" if b else "not broken"))
-    ev = sorted(br.values(), key=lambda b: b["break_time"])[-8:]
-    print("\nLAST BREAKS (newest last -- the newest one sets the trend)")
+    ev = sorted(allb, key=lambda b: b["break_time"])[-10:]
+    print("\nLAST BREAKS incl. FLIPS (newest last; b1 ignores the [flip] lines, b5 uses them)")
     for b in ev:
         z = b["zone"]
+        tag = f" [flip: broken {z['flipped_from']} now {z['type']}]" if z.get("flipped_from") else ""
         print(f"   {d(b['break_time'])}  close {b['close']} through {z['type']} {z['bottom']}-{z['top']} "
-              f"(formed {d(z['confirmed_time'])}) -> {b['direction'].upper()}")
+              f"(formed {d(z['confirmed_time'])}){tag} -> {b['direction'].upper()}")
     print("\nSAME RULE, OTHER SETTINGS")
     for look in (30, 60, 120, 200):
         dfx = _upto(pair, day, hhmm, tf, look)
         cells = []
         for dd in (True, False):
-            for m in ("b1", "b3"):
+            for m in ("b1", "b3", "b5"):
                 cells.append(f"{m}{'' if dd else ' all-zones'}={determine_trend_breaks(dfx, tf, m, dedupe=dd)['trend']}")
         print(f"   last {look:3} candles: " + ", ".join(cells))
 
@@ -331,7 +334,7 @@ def sweep():
     results = []
     for look_d in (30, 60, 120, 200):
         for dedupe in (True, False):
-            for mode in ("b1", "b3"):
+            for mode in ("b1", "b3", "b5"):
                 hit, tot, miss = 0, 0, []
                 for d in days:
                     e = d["expect"]
@@ -362,7 +365,7 @@ def main():
     ap.add_argument("--add", nargs=3, metavar=("PAIR", "DAY", "WHY"))
     ap.add_argument("--list", action="store_true")
     ap.add_argument("--trend", default="current",
-                    choices=["current", "old", "live", "v2", "A", "B", "b1", "b2", "b3", "b4"])
+                    choices=["current", "old", "live", "v2", "A", "B", "b1", "b2", "b3", "b4", "b5"])
     ap.add_argument("--score", action="store_true", help="score every trend version against the team's calls")
     ap.add_argument("--why", nargs=3, metavar=("PAIR", "DAY", "HH:MM"))
     ap.add_argument("--breaks", nargs="+", metavar="PAIR DAY HH:MM [TF]",
