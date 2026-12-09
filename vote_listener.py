@@ -298,6 +298,16 @@ def log_chat(msg: dict):
 def handle_message(msg: dict):
     log_chat(msg)
     reason = (msg.get("text") or "").strip()
+    chat = msg.get("chat") or {}
+    if chat.get("type") == "private":
+        # Dec 8: a private message to the bot gets back that chat's id, so
+        # Devin can set TELEGRAM_ADMIN_CHAT_ID for errors meant only for him.
+        cid = chat.get("id")
+        print(f"Private message from chat id {cid} ({(msg.get('from') or {}).get('first_name', '')})")
+        notifier._call("sendMessage", {"chat_id": cid, "text":
+                       f"Your private chat id is {cid}.\nPut this line in the bot's .env:\n"
+                       f"TELEGRAM_ADMIN_CHAT_ID={cid}"})
+        return
     if not reason or reason.startswith("/"):
         return
     # 0. "confirm" under a Chad "Proposed rule" message -> saved as a team rule;

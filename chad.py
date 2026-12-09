@@ -30,6 +30,7 @@ vote listener, since it's the process that reads the chat.
 """
 import argparse
 import html
+import re
 import json
 import time
 from datetime import datetime, timedelta
@@ -94,6 +95,9 @@ def save_state(s: dict):
 
 
 BOTH = ("setups", "trades")
+ADMIN = ("admin",)        # Dec 8: errors + health -> Devin's private chat with the bot only
+SCAN_FAIL = re.compile(r"^([A-Z]{3}_[A-Z]{3}) scan failed")
+REPEAT_MIN = 12           # same pair failing again within 12 min = two passes in a row
 
 
 def post(text: str, chats=BOTH, loud: bool = False):
@@ -106,6 +110,9 @@ def post(text: str, chats=BOTH, loud: bool = False):
               + body + "\n--------------------")
         return
     for chat in chats:
+        if chat == "admin" and not notifier.admin_configured():
+            print("CHAD (for Devin only -- TELEGRAM_ADMIN_CHAT_ID not set, not posted):\n" + text)
+            continue
         if chat == "chad" and not notifier.chad_chat_configured():
             chat = "setups"
         if not notifier.send_message(body, chat=chat, silent=not loud):
@@ -176,7 +183,7 @@ def _alert_once(s, key, text):
     if last and (now() - datetime.fromisoformat(last)) < timedelta(minutes=REALERT_MIN):
         return
     s["alerts"][key] = now().isoformat(timespec="seconds")
-    post(text, loud=True)
+    post(text, chats=ADMIN, loud=True)
 
 
 def job_check(s):
@@ -186,15 +193,8 @@ def job_check(s):
             _alert_once(s, key, "Heads up: " + txt)
         elif key in s["alerts"]:
             s["alerts"].pop(key)
-            post(f"Back to normal: {txt}", loud=True)
-    errs = status.errors_today()
-    new = errs[s.get("errors_seen", 0):]
-    if new:
-        s["errors_seen"] = len(errs)
-        shown = new[-5:]
-        lines = [f"{len(new)} new error(s) from the bot:"]
-        lines += [f"{e['ts'][11:16]} {e['source']}: {e['msg'][:200]}" for e in shown]
-        post("\n".join(lines), loud=True)
+            post(f"Back to normal: {txt}", chats=ADMIN, loud=True)
+    _check_errors(s)
     # red-news heads-up 15 min before
     for ev in s.get("news", []):
         t = datetime.fromisoformat(ev["t"])
@@ -202,6 +202,42 @@ def job_check(s):
         if 0 < mins <= 15 and ev["t"] not in s["news_warned"]:
             s["news_warned"].append(ev["t"])
             post(f"Red news in {mins:.0f} min: {ev['line']}", loud=True)
+
+
+def _check_errors(s):
+    """Dec 8 (Devin): errors are for him only, and only when they matter.
+    A pair's scan failing once (an OANDA timeout) is ignored; failing two
+    passes in a row is reported once, and again when it recovers. Any other
+    error is reported as it happens. All of it goes to his private chat."""
+    errs = status.errors_today()
+    new = errs[s.get("errors_seen", 0):]
+    s["errors_seen"] = len(errs)
+    failing = s.setdefault("failing", {})          # pair -> time first reported
+    last_fail = {}                                 # pair -> latest failure time today
+    for e in errs:
+        m = SCAN_FAIL.match(e["msg"])
+        if m:
+            last_fail[m.group(1)] = datetime.fromisoformat(e["ts"])
+    report = []
+    for e in new:
+        m = SCAN_FAIL.match(e["msg"])
+        if not m:
+            report.append(f"{e['ts'][11:16]} {e['source']}: {e['msg'][:200]}")
+            continue
+        pair, t = m.group(1), datetime.fromisoformat(e["ts"])
+        earlier = [datetime.fromisoformat(x["ts"]) for x in errs
+                   if x is not e and SCAN_FAIL.match(x["msg"]) and SCAN_FAIL.match(x["msg"]).group(1) == pair
+                   and timedelta(0) < t - datetime.fromisoformat(x["ts"]) <= timedelta(minutes=REPEAT_MIN)]
+        if earlier and pair not in failing:
+            failing[pair] = e["ts"]
+            report.append(f"{e['ts'][11:16]} {pair}: scan failing two passes in a row ({e['msg'][len(pair) + 13:][:150]})")
+    for pair in list(failing):
+        lf = last_fail.get(pair)
+        if lf is None or now() - lf > timedelta(minutes=REPEAT_MIN):
+            failing.pop(pair)
+            report.append(f"{pair}: scanning normally again")
+    if report:
+        post("Bot problems (just you):\n" + "\n".join(report[-6:]), chats=ADMIN, loud=True)
 
 
 def _posts_today():
@@ -267,12 +303,7 @@ def _update_data(s, kind: str) -> str:
     v = _chad_verdicts_today()
     if v:
         parts.append("YOUR REVIEWS TODAY: " + ", ".join(f"{k} {n}" for k, n in sorted(v.items())))
-    errs = status.errors_today()
-    if errs:
-        parts.append(f"ERRORS TODAY: {len(errs)}; last: {errs[-1]['source']}: {errs[-1]['msg'][:150]}")
-    for ok, txt in health_lines():
-        if not ok:
-            parts.append("PROBLEM: " + txt)
+    # Dec 8: bot errors/health problems go to Devin privately, not into team updates
     if "recap" in kind:
         parts.append("SCORECARD: " + scorecard.text(day).replace("\n", " "))
     return "\n".join(parts)

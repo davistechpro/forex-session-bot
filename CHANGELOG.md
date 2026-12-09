@@ -59,6 +59,30 @@ REVERT:   exact command
 
 ---
 
+## 2026-12-08  Bot errors to Devin privately; recap icons show win/loss
+TAG:      admin-alerts-2026-12-08   (previous: fulltest-2026-12-02)
+WHAT:     1) Bot errors and health alerts ("watcher stale", "Back to normal")
+             go to Devin's private chat with the bot (TELEGRAM_ADMIN_CHAT_ID),
+             never the team chats. A pair's scan failing once (OANDA 504
+             timeout) is ignored; failing two passes in a row (within 12 min)
+             is reported once, then "scanning normally again". Other errors
+             are reported as they happen. Team updates no longer mention
+             errors. Red-news warnings still go to the team.
+          2) Message the bot privately (while vote_listener runs) and it
+             replies with your chat id for .env.
+          3) Chad's updates/recap: icon = result (✅ target, ❌ stop,
+             ⏳ open/waiting), LONG/SHORT in words. Was 🟢 long / 🔴 short,
+             read as win/loss.
+WHY:      Devin, Dec 8: "my team doesn't need to see that"; the 1 PM recap
+          showed a winning short in red and a losing long in green.
+AFFECTS:  Trade decisions: no. Chat routing and Chad's wording only.
+PROOF:    Mocked errors: one-offs -> nothing; EUR_USD twice in 5 min -> one
+          private report; still failing -> nothing; quiet 12+ min -> "scanning
+          normally again"; other error -> reported at once.
+REVERT:   git revert <this commit>
+
+---
+
 ## 2026-12-02  Full end-to-end test command
 TAG:      fulltest-2026-12-02   (previous: sheet-2026-12-02)
 WHAT:     py auto_trade.py fulltest EUR_USD -- any time of day, one 1,000-unit

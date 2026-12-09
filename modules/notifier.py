@@ -35,11 +35,19 @@ def _chat_id(kind: str = "trades"):
         # their own group so the trade chats stay clean. Optional: without it,
         # Chad replies under the post like before.
         return os.getenv("TELEGRAM_CHAD_CHAT_ID")
+    if kind == "admin":
+        # Dec 8 (Devin): bot errors and health alerts are for him only, in his
+        # private chat with the bot -- not the team chats, not another group.
+        return os.getenv("TELEGRAM_ADMIN_CHAT_ID")
     return os.getenv("TELEGRAM_TRADES_CHAT_ID") or os.getenv("TELEGRAM_CHAT_ID")
 
 
 def chad_chat_configured() -> bool:
     return bool(os.getenv("TELEGRAM_BOT_TOKEN") and _chat_id("chad"))
+
+
+def admin_configured() -> bool:
+    return bool(os.getenv("TELEGRAM_BOT_TOKEN") and _chat_id("admin"))
 
 
 CHAD_VOTER = "Chad"
