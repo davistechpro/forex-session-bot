@@ -60,6 +60,23 @@ REVERT:   exact command
 
 ---
 
+## 2026-12-08  Diagnostics for the two Daily misses (no trade change)
+TAG:      daily-diag-2026-12-08   (previous: fills-2026-12-08)
+WHAT:     replay_check --breaks PAIR DAY HH:MM [D|4H|1H]: every zone and every
+          body-close break the trend rule saw, newest last, plus the result
+          with other settings. replay_check --sweep: scores every setting
+          (Daily lookback 30/60/120/200 candles; overlapping zones skipped or
+          kept; any zone vs most recent zone) against the team's graded calls.
+          USD/CAD Dec 8 added as a reference day (team: Daily bullish, 9:30).
+WHY:      Under the zone-break rule the Daily is still wrong on EUR/JPY Nov 5
+          and EUR/USD Nov 9; need to see which break decided it.
+AFFECTS:  Trade decisions: no. Live settings unchanged (b1, Daily 60 candles,
+          overlapping zones skipped).
+PROOF:    Ran on synthetic candles: lists zones/breaks, sweep prints 16 rows.
+REVERT:   git revert <this commit>
+
+---
+
 ## 2026-12-08  Trade chat only gets trades OANDA actually filled
 TAG:      fills-2026-12-08   (previous: trend-b1-2026-12-08)
 WHAT:     With AUTO_TRADE=on, OANDA's practice order decides when a trade is

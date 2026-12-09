@@ -139,10 +139,13 @@ def _breaks(candles: pd.DataFrame, zones: list, scope: str) -> list:
     return out
 
 
-def determine_trend_breaks(candles: pd.DataFrame, timeframe_label: str = "", mode: str = "b1") -> dict:
+def determine_trend_breaks(candles: pd.DataFrame, timeframe_label: str = "", mode: str = "b1",
+                           dedupe: bool = True) -> dict:
+    """dedupe=False: every zone counts, even one overlapping an older live zone
+    of the same type (diagnostics, Dec 8; the live rule keeps dedupe=True)."""
     scope, with_rej = BREAK_MODES[mode]
     candles = candles.reset_index(drop=True)
-    zones = detect_zones(candles, timeframe_label=timeframe_label)
+    zones = detect_zones(candles, timeframe_label=timeframe_label, dedupe=dedupe)
     events = [(b["break_time"], "break", b["direction"], b) for b in _breaks(candles, zones, scope)]
     if with_rej:
         events += [(r["rejection_time"], "rejection", r["direction"], r)

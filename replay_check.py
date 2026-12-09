@@ -22,6 +22,9 @@ Trend v2 (Nov 10, shadow until confirmed):
   py replay_check.py --why GBP_JPY 2026-11-09 09:00
                                              why each timeframe got its trend, every version
   py replay_check.py --score                 every trend version vs the team's calls, one table
+  py replay_check.py --breaks EUR_JPY 2026-11-05 09:00 [D|4H|1H]
+                                             every zone + break that decided a timeframe (Dec 8)
+  py replay_check.py --sweep                 score every trend setting vs the team (Dec 8)
   --trend b1|b2|b3|b4                        zone-break rule versions (Nov 11), see trend_v2.py
 
 Reference days can carry the team's read ("expect"); every run ends with a
@@ -275,6 +278,81 @@ def why(pair, day, hhmm):
         print()
 
 
+# ------------------------------------------------------------------ Dec 8: Daily-miss diagnostics
+
+LOOKBACK = {"D": 60, "H4": 120, "H1": 200}      # what the live bot scans
+
+
+def _upto(pair, day, hhmm, tf, n):
+    t = NY.localize(datetime.strptime(f"{day} {hhmm}", "%Y-%m-%d %H:%M"))
+    now_utc = pd.Timestamp(t).tz_convert("UTC")
+    df = frozen(pair, day, tf)
+    return df[df["time"] + pd.Timedelta(minutes=TF_MIN[tf]) <= now_utc].tail(n).reset_index(drop=True)
+
+
+def breaks(pair, day, hhmm, tf="D"):
+    """Every zone and every body-close break the trend rule saw, newest last,
+    so the team can point at the one that should have decided it."""
+    from modules.trend_v2 import _breaks, determine_trend_breaks
+    from modules.zone_detector import detect_zones
+    n = LOOKBACK[tf]
+    df = _upto(pair, day, hhmm, tf, n)
+    d = lambda x: pd.Timestamp(x).tz_convert(NY).strftime("%a %b %d")
+    print(f"{pair} {tf} at {day} {hhmm} ET -- last {len(df)} closed candles "
+          f"({d(df['time'].iloc[0])} to {d(df['time'].iloc[-1])}), last close {df['close'].iloc[-1]}\n")
+    zones = detect_zones(df, timeframe_label=tf)
+    br = {id(b["zone"]): b for b in _breaks(df, zones, "any")}
+    print("ZONES (formed date, type, range -> broken?)")
+    for z in sorted(zones, key=lambda z: z["confirmed_time"]):
+        b = br.get(id(z))
+        print(f"   {d(z['confirmed_time'])}  {z['type']:6} {z['bottom']}-{z['top']}  -> "
+              + (f"BROKEN {d(b['break_time'])} close {b['close']} = {b['direction']}" if b else "not broken"))
+    ev = sorted(br.values(), key=lambda b: b["break_time"])[-8:]
+    print("\nLAST BREAKS (newest last -- the newest one sets the trend)")
+    for b in ev:
+        z = b["zone"]
+        print(f"   {d(b['break_time'])}  close {b['close']} through {z['type']} {z['bottom']}-{z['top']} "
+              f"(formed {d(z['confirmed_time'])}) -> {b['direction'].upper()}")
+    print("\nSAME RULE, OTHER SETTINGS")
+    for look in (30, 60, 120, 200):
+        dfx = _upto(pair, day, hhmm, tf, look)
+        cells = []
+        for dd in (True, False):
+            for m in ("b1", "b3"):
+                cells.append(f"{m}{'' if dd else ' all-zones'}={determine_trend_breaks(dfx, tf, m, dedupe=dd)['trend']}")
+        print(f"   last {look:3} candles: " + ", ".join(cells))
+
+
+def sweep():
+    """Score every combination of settings against the team's graded calls."""
+    from modules.trend_v2 import determine_trend_breaks
+    days = [d for d in load_days() if d.get("expect")]
+    tfmap = {"D": "D", "4H": "H4", "1H": "H1"}
+    results = []
+    for look_d in (30, 60, 120, 200):
+        for dedupe in (True, False):
+            for mode in ("b1", "b3"):
+                hit, tot, miss = 0, 0, []
+                for d in days:
+                    e = d["expect"]
+                    for tfl, want in e["trends"].items():
+                        tf = tfmap[tfl]
+                        n = look_d if tf == "D" else LOOKBACK[tf]
+                        got = determine_trend_breaks(_upto(d["pair"], d["day"], e["time"], tf, n), tf, mode,
+                                                     dedupe=dedupe)["trend"]
+                        tot += 1
+                        if got == want:
+                            hit += 1
+                        else:
+                            miss.append(f"{d['pair']} {d['day'][5:]} {tfl}")
+                results.append((hit, tot, look_d, dedupe, mode, miss))
+    print("Every setting vs the team's graded calls (live now: b1, Daily 60 candles, overlap skipped)\n")
+    for hit, tot, look_d, dedupe, mode, miss in sorted(results, key=lambda r: -r[0]):
+        live = "  <- LIVE" if (look_d, dedupe, mode) == (60, True, "b1") else ""
+        print(f"   {hit:2}/{tot}  {mode} Daily {look_d:3} candles, "
+              f"{'overlap skipped' if dedupe else 'all zones     '}{live}   misses: {', '.join(miss) or 'none'}")
+
+
 # ------------------------------------------------------------------ main
 
 def main():
@@ -287,10 +365,20 @@ def main():
                     choices=["current", "old", "live", "v2", "A", "B", "b1", "b2", "b3", "b4"])
     ap.add_argument("--score", action="store_true", help="score every trend version against the team's calls")
     ap.add_argument("--why", nargs=3, metavar=("PAIR", "DAY", "HH:MM"))
+    ap.add_argument("--breaks", nargs="+", metavar="PAIR DAY HH:MM [TF]",
+                    help="every zone + body-close break on one timeframe (default D)")
+    ap.add_argument("--sweep", action="store_true", help="score every trend setting against the team")
     a = ap.parse_args()
 
     if a.why:
         why(a.why[0].upper(), a.why[1], a.why[2])
+        return
+    if a.breaks:
+        tf = {"4H": "H4", "1H": "H1"}.get(a.breaks[3].upper(), a.breaks[3].upper()) if len(a.breaks) > 3 else "D"
+        breaks(a.breaks[0].upper(), a.breaks[1], a.breaks[2], tf)
+        return
+    if a.sweep:
+        sweep()
         return
     if a.score:
         score_all()
